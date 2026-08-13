@@ -2,9 +2,27 @@ const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
 const nlp = require('compromise');
-const { fakerEN: faker } = require('@faker-js/faker');
+const { faker } = require('@faker-js/faker');
 
 const replacementMap = new Map();
+
+// 1. Strategy Pattern for Extensible PII Fake Data Generation
+const fakerStrategies = {
+  NAME: () => faker.person.fullName(),
+  EMAIL: () => faker.internet.email(),
+  PHONE: () => faker.phone.number(),
+  COMPANY: () => faker.company.name(),
+  ADDRESS: () => `${faker.location.streetAddress()}, ${faker.location.city()}`,
+  SSN: () => faker.string.numeric('333-22-4444'),
+  CREDIT_CARD: () => faker.finance.creditCardNumber('4532-####-####-####'),
+  DOB: () => faker.date.birthdate({ min: 18, max: 65, mode: 'age' }).toISOString().split('T')[0],
+  IP: () => faker.internet.ipv4(),
+
+  // Easily extendable for new PII types (e.g. Passport, IBAN, VIN):
+  PASSPORT: () => faker.string.alphanumeric({ length: 9, casing: 'upper' }),
+  IBAN: () => faker.finance.iban(),
+  VIN: () => faker.vehicle.vin()
+};
 
 const getFakeValue = (originalText, type) => {
   const cleanKey = originalText.trim();
@@ -14,54 +32,12 @@ const getFakeValue = (originalText, type) => {
     return replacementMap.get(cleanKey);
   }
 
-  let fakeValue;
-  switch (type) {
-    case 'NAME':
-      fakeValue = faker.person.fullName();
-      break;
-    case 'EMAIL':
-      fakeValue = faker.internet.email();
-      break;
-    case 'PHONE':
-      fakeValue = faker.phone.number();
-      break;
-    case 'COMPANY':
-      fakeValue = faker.company.name();
-      break;
-    case 'ADDRESS':
-      fakeValue = `${faker.location.streetAddress()}, ${faker.location.city()}`;
-      break;
-    case 'SSN':
-      fakeValue = faker.string.numeric('333-22-4444');
-      break;
-    case 'CREDIT_CARD':
-      fakeValue = faker.finance.creditCardNumber('4532-####-####-####');
-      break;
-    case 'DOB':
-      fakeValue = faker.date.birthdate({ min: 18, max: 65, mode: 'age' }).toISOString().split('T')[0];
-      break;
-    case 'IP':
-      fakeValue = faker.internet.ipv4();
-      break;
-    default:
-      fakeValue = '[REDACTED]';
-  }
+  const strategy = fakerStrategies[type];
+  const fakeValue = strategy ? strategy() : '[REDACTED]';
 
   replacementMap.set(cleanKey, fakeValue);
   return fakeValue;
 };
-
-// Reserved title/document words that are capitalized but not human names
-const NON_NAME_WORDS = new Set([
-  'RED HERRING', 'PROSPECTUS INCIDENT', 'TICKET LOG', 'CONFIDENTIAL DOCUMENT',
-  'INTERNAL EVALUATION', 'FOR INTERNAL', 'ONLY This', 'PROSPECTUS', 'INCIDENT',
-  'SUPPORT TICKET', 'TICKET LOG', 'INCIDENT AUDIT', 'SUMMARY OF', 'NON PII',
-  'REFERENCE DATA', 'PRIMARY AUDITOR', 'COMPLIANCE OFFICER', 'MANAGING DIRECTOR',
-  'CORPORATE OFFICE', 'KEY STAKEHOLDERS', 'CONTACT INFORMATION', 'SUPPORT TICKET',
-  'USER IP', 'USER SSN', 'VERIFIED DATE', 'PAYMENT PROCESSING', 'SYSTEM ACCESS',
-  'ATTENDING ENGINEER', 'EMERGENCY CONTACT', 'CORPORATE BILLING', 'REFUND REQUEST',
-  'DIRECT DEPOSIT', 'DOB RECORDED', 'ORDER ID', 'SYSTEM CODE', 'RESOLUTION TIME'
-]);
 
 const REGEX_PATTERNS = [
   {
@@ -94,8 +70,23 @@ const REGEX_PATTERNS = [
   }
 ];
 
+const NON_NAME_WORDS = new Set([
+  'RED HERRING', 'PROSPECTUS INCIDENT', 'TICKET LOG', 'CONFIDENTIAL DOCUMENT',
+  'INTERNAL EVALUATION', 'FOR INTERNAL', 'ONLY This', 'PROSPECTUS', 'INCIDENT',
+  'SUPPORT TICKET', 'TICKET LOG', 'INCIDENT AUDIT', 'SUMMARY OF', 'NON PII',
+  'REFERENCE DATA', 'PRIMARY AUDITOR', 'COMPLIANCE OFFICER', 'MANAGING DIRECTOR',
+  'CORPORATE OFFICE', 'KEY STAKEHOLDERS', 'CONTACT INFORMATION', 'SUPPORT TICKET',
+  'USER IP', 'USER SSN', 'VERIFIED DATE', 'PAYMENT PROCESSING', 'SYSTEM ACCESS',
+  'ATTENDING ENGINEER', 'EMERGENCY CONTACT', 'CORPORATE BILLING', 'REFUND REQUEST',
+  'DIRECT DEPOSIT', 'DOB RECORDED', 'ORDER ID', 'SYSTEM CODE', 'RESOLUTION TIME'
+]);
+
 const sanitizeEntity = (text) => {
   return text.replace(/[.,;:()]+$/g, '').replace(/^(?:Primary Auditor:|Compliance Officer:|Managing Director:|Attending engineer:|by|for client)\s+/i, '').trim();
+};
+
+const escapeRegExp = (string) => {
+  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 };
 
 const extractTextFromXml = (xmlContent) => {
@@ -109,7 +100,6 @@ const extractTextFromXml = (xmlContent) => {
 };
 
 const scanAndMapPii = (fullText) => {
-  // Regex scan structural PII
   for (const { type, pattern } of REGEX_PATTERNS) {
     const matches = fullText.match(pattern);
     if (matches) {
@@ -122,7 +112,6 @@ const scanAndMapPii = (fullText) => {
     }
   }
 
-  // NLP scan via Compromise
   const doc = nlp(fullText);
   const people = doc.people().out('array');
   const orgs = doc.organizations().out('array');
@@ -149,7 +138,6 @@ const scanAndMapPii = (fullText) => {
     }
   });
 
-  // Fallback Full Name Regex heuristic for non-Western names missed by baseline NLP dictionaries
   const nameRegex = /\b[A-Z][a-z]{2,15}\s+[A-Z][a-z]{2,15}\b/g;
   const potentialNames = fullText.match(nameRegex);
   if (potentialNames) {
@@ -162,6 +150,7 @@ const scanAndMapPii = (fullText) => {
   }
 };
 
+// 3. Word-Boundary Aware Replacement to Prevent Partial Substring Collisions
 const replacePiiInXml = (xmlContent) => {
   const sortedKeys = Array.from(replacementMap.keys()).sort((a, b) => b.length - a.length);
 
@@ -170,10 +159,14 @@ const replacePiiInXml = (xmlContent) => {
 
     let redactedContent = content;
     for (const key of sortedKeys) {
-      if (redactedContent.includes(key)) {
-        const replacement = replacementMap.get(key);
-        redactedContent = redactedContent.split(key).join(replacement);
-      }
+      const replacement = replacementMap.get(key);
+      const escaped = escapeRegExp(key);
+
+      const isWordMatch = /^\w+$/.test(key) || /^\w+[\s\w]*\w+$/.test(key);
+      const pattern = isWordMatch ? `\\b${escaped}\\b` : escaped;
+      const regex = new RegExp(pattern, 'g');
+
+      redactedContent = redactedContent.replace(regex, replacement);
     }
 
     return `${openTag}${redactedContent}${closeTag}`;

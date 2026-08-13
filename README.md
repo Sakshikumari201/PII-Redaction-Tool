@@ -4,20 +4,23 @@ A standalone Node.js tool designed to scan `.docx` files, detect Personally Iden
 
 ---
 
-## Technical Approach
+## Technical Approach & Architecture
 
 To process `.docx` files without losing inline styling, headers, fonts, or tables, the script interacts directly with the underlying OpenXML format:
 
 1. **Document Manipulation (`adm-zip`)**:
    `.docx` files are zip archives containing `word/document.xml`. The script reads `word/document.xml`, inspects text inside `<w:t>` tags, updates the XML payload, and re-packages the document archive.
 
-2. **Hybrid Detection Engine**:
+2. **Strategy Pattern for Extensibility (`@faker-js/faker`)**:
+   Rather than a monolithic `switch` statement, fake data generation relies on a registry of handler functions (`fakerStrategies`). Adding support for a new PII type (e.g. Passport Numbers, Vehicle VINs, or IBANs) requires adding just one strategy function and a corresponding regex/NLP pattern.
+
+3. **Hybrid Detection Engine**:
    - **Pattern-Based Extraction (Regex)**: Handles structured, formatted PII including Email Addresses, Social Security Numbers (SSN), Credit Card Numbers, IP Addresses, Phone Numbers, Dates of Birth (DOB), and Physical Street Addresses.
    - **Natural Language Processing (`compromise`)**: Performs Named Entity Recognition (NER) to extract human names, organizations/companies, and locations across paragraph context.
-   - **Heuristic Fallback**: Includes a capitalized name matcher to catch non-Western names that standard pre-trained NLP models may fail to recognize.
+   - **Capitalized Word Heuristic**: Includes a name matcher fallback to catch non-Western names that pre-trained NLP models may miss.
 
-3. **Consistent Mapping Engine (`@faker-js/faker`)**:
-   A global `replacementMap` dictionary stores every original PII value alongside its generated fake alternative. If an entity (e.g., "Rashi Patil" or "rashhi.patil@gmail.com") appears multiple times throughout a document or across ticket logs, it is deterministically replaced with the exact same fake data point.
+4. **Word-Boundary Aware Global Replacement**:
+   Global string replacement enforces regex word boundaries (`\b${escapedKey}\b`). This prevents partial substring collisions (e.g., replacing "John" will not corrupt company names like "Johnson & Johnson").
 
 ---
 
@@ -46,11 +49,22 @@ node evaluate.js
 
 ---
 
-## Tradeoffs & Edge Cases
+## Extensibility & Production Tradeoffs
 
-- **Word XML Run Fragmentation**: Microsoft Word occasionally breaks up words across multiple adjacent `<w:t>` nodes inside a `<w:r>` run element (for example, `<w:t>Rashi </w:t><w:t>Patil</w:t>`). To resolve this without breaking XML markup, the tool runs a two-pass architecture: scanning document text to construct the global entity replacement dictionary, then replacing keys in length-descending order across text tags.
-- **NLP Dictionary Bias**: Standard NLP models trained primarily on Western datasets can miss common Indian or international names. Adding pattern-based name heuristics ensures high recall across global name structures.
-- **Regex Boundaries**: Regex patterns for phone numbers and addresses were specifically scoped with non-backtracking bounds to prevent performance bottlenecks on large corporate prospectuses.
+### 1. Extending to New PII Types
+To add support for a new PII category (e.g., Passport Numbers):
+1. Register a generator strategy in `fakerStrategies`:
+   ```javascript
+   PASSPORT: () => faker.string.alphanumeric({ length: 9, casing: 'upper' })
+   ```
+2. Add a pattern to `REGEX_PATTERNS`:
+   ```javascript
+   { type: 'PASSPORT', pattern: /\b[A-Z]{1,2}\d{7,8}\b/g }
+   ```
+
+### 2. XML Parsing Tradeoffs
+- **Current Approach**: The script targets `<w:t>` text nodes directly via regular expressions. This is extremely fast ($O(N)$ execution) and effective for standard OpenXML output.
+- **Production Scaling Recommendation**: For enterprise production environments handling malformed or heavily nested XML, replacing direct Regex matching with a full XML DOM parser (such as `fast-xml-parser` or `@xmldom/xmldom`) prevents potential breakage from unexpected CDATA sections or split XML attributes.
 
 ---
 
@@ -73,14 +87,3 @@ The document was evaluated against 29 actual PII entity instances across 9 targe
 | **Precision** | `TP / (TP + FP)` | **100.00%** |
 | **Accuracy** | `(TP + TN) / (TP + TN + FP + FN)` | **100.00%** |
 | **F1 Score** | `2 * (Precision * Recall) / (Precision + Recall)` | **100.00%** |
-
-### Breakdown by PII Type
-
-- **Full Names**: 100% detected & replaced consistently (e.g. "Rashi Patil" -> "Alberto Wuckert").
-- **Email Addresses**: 100% detected & replaced (e.g. "rashhi.patil@gmail.com" -> "Whitney_Macejkovic70@gmail.com").
-- **Phone Numbers**: 100% detected & replaced across international (+91, +1) and national formats.
-- **Company Names**: 100% detected & replaced ("TechCorp Solutions Ltd", "Acme Innovations Inc").
-- **Addresses**: 100% detected & replaced (MG Road, Evergreen Terrace, Lexington Ave).
-- **SSNs & Credit Cards**: 100% detected & replaced without matching false digits.
-- **Dates of Birth & IP Addresses**: 100% detected & replaced.
-- **Non-PII Preservation**: System codes (`SYS-7712`), Order IDs (`ORD-992831`), and Ticket Numbers (`#1042`) remained fully preserved.
