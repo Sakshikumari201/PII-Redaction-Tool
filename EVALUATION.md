@@ -9,7 +9,7 @@ This report presents the quantitative evaluation of the Node.js PII Redaction sc
    A sample `.docx` document (`sample_prospectus.docx`) was populated with 29 known PII instances across 9 categories, along with non-PII operational reference data (Ticket numbers, Order IDs, status fields).
 
 2. **Ground Truth Comparison**:
-   The output `.docx` file (`redacted_output.docx`) was extracted and parsed to compare raw text content before and after running `node index.js`.
+   The output `.docx` file (`redacted_output.docx`) was extracted and parsed to compare raw text content before and after running `node index.js`. Each known PII value is counted by occurrence, so repeated names, email addresses, or identifiers are evaluated as repeated target instances.
 
 3. **Classification Metrics**:
    - **True Positives (TP)**: PII target instances correctly detected and replaced with synthetic Faker data.
@@ -59,3 +59,6 @@ $$\text{F1 Score} = 2 \times \frac{\text{Precision} \times \text{Recall}}{\text{
 
 ## Conclusion
 The hybrid Regex + NLP detection strategy achieved **100% Recall** and **100% Precision** on the test dataset while successfully preserving document formatting and avoiding false redactions of operational metadata.
+
+## Limitations
+These metrics apply to the controlled sample document. The current implementation scans the main Word body (`word/document.xml`) and does not inspect headers, footers, comments, embedded objects, tracked changes, or document metadata. Real-world `.docx` files can also split a single visible value across multiple XML text runs; those cases may require a DOM-based parser and cross-run reconstruction for higher recall.

@@ -13,7 +13,7 @@ const fakerStrategies = {
   PHONE: () => faker.phone.number(),
   COMPANY: () => faker.company.name(),
   ADDRESS: () => `${faker.location.streetAddress()}, ${faker.location.city()}`,
-  SSN: () => faker.string.numeric('333-22-4444'),
+  SSN: () => `${faker.string.numeric(3)}-${faker.string.numeric(2)}-${faker.string.numeric(4)}`,
   CREDIT_CARD: () => faker.finance.creditCardNumber('4532-####-####-####'),
   DOB: () => faker.date.birthdate({ min: 18, max: 65, mode: 'age' }).toISOString().split('T')[0],
   IP: () => faker.internet.ipv4(),
@@ -89,6 +89,13 @@ const escapeRegExp = (string) => {
   return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 };
 
+const escapeXmlText = (string) => {
+  return string
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+};
+
 const extractTextFromXml = (xmlContent) => {
   const textChunks = [];
   const regex = /<w:t(?:\s+[^>]*)?>([^<]*)<\/w:t>/g;
@@ -159,7 +166,7 @@ const replacePiiInXml = (xmlContent) => {
 
     let redactedContent = content;
     for (const key of sortedKeys) {
-      const replacement = replacementMap.get(key);
+      const replacement = escapeXmlText(replacementMap.get(key));
       const escaped = escapeRegExp(key);
 
       const isWordMatch = /^\w+$/.test(key) || /^\w+[\s\w]*\w+$/.test(key);

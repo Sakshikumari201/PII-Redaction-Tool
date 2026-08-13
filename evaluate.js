@@ -12,39 +12,59 @@ const extractText = (docPath) => {
   return textChunks.join('\n');
 };
 
+const countOccurrences = (haystack, needle) => {
+  if (!needle) return 0;
+  let count = 0;
+  let index = haystack.indexOf(needle);
+  while (index !== -1) {
+    count++;
+    index = haystack.indexOf(needle, index + needle.length);
+  }
+  return count;
+};
+
 const originalText = extractText('sample_prospectus.docx');
 const redactedText = extractText('redacted_output.docx');
 
-const originalPiiList = [
-  // Full Names
-  "Rashi Patil", "Rashi Patil", "Rashi Patil", "Rohan Dey", "Rohan Dey", "Vikram Malhotra", "Ananya Sharma",
-  // Email Addresses
-  "rashhi.patil@gmail.com", "rohan.dey@gmail.com", "v.malhotra@techcorp.io", "rohan.dey@gmail.com", "ananya.sharma@apexfinancial.com",
-  // Phone Numbers
-  "+91 9876543210", "+91 9812345678", "+1-555-019-2834",
-  // Company Names
-  "TechCorp Solutions Ltd", "Acme Innovations Inc",
-  // Addresses
-  "123 MG Road, Bengaluru, Karnataka 560001", "742 Evergreen Terrace, Springfield, OR 97477", "450 Lexington Ave, New York, NY 10017",
-  // SSNs
-  "123-45-6789", "987-65-4321",
-  // Credit Cards
-  "4532-7198-2341-9012", "5412-7512-3412-8901",
-  // DOBs
-  "15/08/1978", "1992-08-15", "12/04/1990",
-  // IP Addresses
-  "192.168.1.105", "10.0.4.21"
+const groundTruthPii = [
+  { type: 'NAME', value: 'Rashi Patil' },
+  { type: 'NAME', value: 'Rohan Dey' },
+  { type: 'NAME', value: 'Vikram Malhotra' },
+  { type: 'NAME', value: 'Ananya Sharma' },
+  { type: 'EMAIL', value: 'rashhi.patil@gmail.com' },
+  { type: 'EMAIL', value: 'rohan.dey@gmail.com' },
+  { type: 'EMAIL', value: 'v.malhotra@techcorp.io' },
+  { type: 'EMAIL', value: 'ananya.sharma@apexfinancial.com' },
+  { type: 'PHONE', value: '+91 9876543210' },
+  { type: 'PHONE', value: '+91 9812345678' },
+  { type: 'PHONE', value: '+1-555-019-2834' },
+  { type: 'COMPANY', value: 'TechCorp Solutions Ltd' },
+  { type: 'COMPANY', value: 'Acme Innovations Inc' },
+  { type: 'ADDRESS', value: '123 MG Road, Bengaluru, Karnataka 560001' },
+  { type: 'ADDRESS', value: '742 Evergreen Terrace, Springfield, OR 97477' },
+  { type: 'ADDRESS', value: '450 Lexington Ave, New York, NY 10017' },
+  { type: 'SSN', value: '123-45-6789' },
+  { type: 'SSN', value: '987-65-4321' },
+  { type: 'CREDIT_CARD', value: '4532-7198-2341-9012' },
+  { type: 'CREDIT_CARD', value: '5412-7512-3412-8901' },
+  { type: 'DOB', value: '15/08/1978' },
+  { type: 'DOB', value: '1992-08-15' },
+  { type: 'DOB', value: '12/04/1990' },
+  { type: 'IP', value: '192.168.1.105' },
+  { type: 'IP', value: '10.0.4.21' }
 ];
 
 let tp = 0;
 let fn = 0;
 
-originalPiiList.forEach(pii => {
-  if (!redactedText.includes(pii)) {
-    tp++;
-  } else {
-    fn++;
-    console.log(`Missed PII (False Negative): ${pii}`);
+groundTruthPii.forEach(({ type, value }) => {
+  const expectedCount = countOccurrences(originalText, value);
+  const leakedCount = countOccurrences(redactedText, value);
+  tp += expectedCount - leakedCount;
+  fn += leakedCount;
+
+  if (leakedCount > 0) {
+    console.log(`Missed PII (${type}) ${leakedCount}/${expectedCount}: ${value}`);
   }
 });
 
@@ -68,7 +88,7 @@ const accuracy = (tp + tn) / (tp + tn + fp + fn);
 const f1 = (2 * precision * recall) / (precision + recall);
 
 console.log("\n=== EVALUATION REPORT METRICS ===");
-console.log(`Total PII Target Instances: ${originalPiiList.length}`);
+console.log(`Total PII Target Instances: ${tp + fn}`);
 console.log(`True Positives (TP): ${tp}`);
 console.log(`False Positives (FP): ${fp}`);
 console.log(`False Negatives (FN): ${fn}`);

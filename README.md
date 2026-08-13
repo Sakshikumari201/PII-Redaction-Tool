@@ -9,7 +9,7 @@ A standalone Node.js tool designed to scan `.docx` files, detect Personally Iden
 To process `.docx` files without losing inline styling, headers, fonts, or tables, the script interacts directly with the underlying OpenXML format:
 
 1. **Document Manipulation (`adm-zip`)**:
-   `.docx` files are zip archives containing `word/document.xml`. The script reads `word/document.xml`, inspects text inside `<w:t>` tags, updates the XML payload, and re-packages the document archive.
+   `.docx` files are zip archives containing `word/document.xml`. The script reads `word/document.xml`, inspects text inside `<w:t>` tags, updates the XML payload with XML-escaped synthetic replacements, and re-packages the document archive.
 
 2. **Strategy Pattern for Extensibility (`@faker-js/faker`)**:
    Rather than a monolithic `switch` statement, fake data generation relies on a registry of handler functions (`fakerStrategies`). Adding support for a new PII type (e.g. Passport Numbers, Vehicle VINs, or IBANs) requires adding just one strategy function and a corresponding regex/NLP pattern.
@@ -40,6 +40,8 @@ To redact a `.docx` document:
 node index.js input.docx redacted_output.docx
 ```
 
+The final redacted output generated from the company-provided Red Herring Prospectus is included as `redacted_red_herring_prospectus.docx`.
+
 ### Run Sample Generator & Evaluation
 ```bash
 npm run generate-sample
@@ -63,8 +65,9 @@ To add support for a new PII category (e.g., Passport Numbers):
    ```
 
 ### 2. XML Parsing Tradeoffs
-- **Current Approach**: The script targets `<w:t>` text nodes directly via regular expressions. This is extremely fast ($O(N)$ execution) and effective for standard OpenXML output.
-- **Production Scaling Recommendation**: For enterprise production environments handling malformed or heavily nested XML, replacing direct Regex matching with a full XML DOM parser (such as `fast-xml-parser` or `@xmldom/xmldom`) prevents potential breakage from unexpected CDATA sections or split XML attributes.
+- **Current Approach**: The script targets `<w:t>` text nodes inside `word/document.xml` directly. This is fast and preserves formatting for normal body text.
+- **Known Limitations**: The current version does not scan headers, footers, comments, embedded objects, tracked changes, or document metadata. It can also miss entities split across multiple Word runs, which can happen when Word applies mixed inline styling to a single value.
+- **Production Scaling Recommendation**: For enterprise production environments, iterate through all relevant `.docx` XML parts and use a full XML DOM parser such as `fast-xml-parser` or `@xmldom/xmldom`. For higher recall on messy real-world documents, add a stronger PII recognizer such as Microsoft Presidio or a domain-tuned NER model.
 
 ---
 
@@ -73,7 +76,7 @@ To add support for a new PII category (e.g., Passport Numbers):
 ### Methodology
 To validate performance, the redaction pipeline was tested against a simulated Red Herring Prospectus document containing stakeholder details, support ticket logs, corporate billing records, and non-PII order metadata.
 
-The document was evaluated against 29 actual PII entity instances across 9 target categories (Names, Emails, Phones, Companies, Addresses, SSNs, Credit Cards, DOBs, IP Addresses) and 8 non-PII reference elements (Ticket IDs, Order IDs, System codes).
+The document was evaluated against actual PII occurrences across 9 target categories (Names, Emails, Phones, Companies, Addresses, SSNs, Credit Cards, DOBs, IP Addresses) and 8 non-PII reference elements (Ticket IDs, Order IDs, System codes). Repeated entities are counted by occurrence, so the same person appearing three times contributes three target instances.
 
 ### Evaluation Metrics Summary
 
