@@ -1,0 +1,17 @@
+{
+  "name": "pii-redaction-tool",
+  "version": "1.0.0",
+  "description": "PII redaction tool for docx files using Node.js, NLP, regex and faker",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node index.js",
+    "generate-sample": "node generate_sample.js"
+  },
+  "dependencies": {
+    "@faker-js/faker": "^8.4.1",
+    "adm-zip": "^0.5.10",
+    "compromise": "^14.14.0",
+    "docx": "^8.5.0"
+  }
+}
